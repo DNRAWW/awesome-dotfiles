@@ -5,7 +5,7 @@ pcall(require, "luarocks.loader")
 -- Standard awesome library
 local gears = require("gears")
 local awful = require("awful")
--- require("awful.autofocus")
+require("awful.autofocus")
 -- Widget and layout library
 local wibox = require("wibox")
 -- Theme handling library
@@ -13,7 +13,7 @@ local beautiful = require("beautiful")
 -- Notification library
 local naughty = require("naughty")
 local menubar = require("menubar")
-local helpers = require("helpers")
+local workspace_icons = require("workspace_icons")
 local hotkeys_popup = require("awful.hotkeys_popup")
 local calendar_widget = require("awesome-wm-widgets.calendar-widget.calendar")
 --local runonce = require("runonce")
@@ -48,53 +48,9 @@ end
 
 -- {{{ Variable definitions
 -- Themes define colours, icons, font and wallpapers.
-local theme = beautiful.init("~/.config/awesome/themes/nord/theme.lua")
+beautiful.init(gears.filesystem.get_configuration_dir() .. "themes/graphite/theme.lua")
 
--- Number of attached monitors
-local monitors = screen:count()
-
--- Used later for screen rule that break without this check
--- It is equal to min(monitors, 2), where 2 is the monitor in which I want those programs in a multi monitor setup
-local minscreen
-if monitors < 2 then
-  minscreen = monitors
-else
-  minscreen = 2
-end
-
--- Helper function that updates a taglist item
-local update_taglist = function (item, tag, index)
-  if tag.selected then
-    item.markup = helpers.colorize_text(beautiful.taglist_text_focused[index], beautiful.taglist_fg_focus)
-  elseif tag.urgent then
-    item.markup = helpers.colorize_text(beautiful.taglist_text_urgent[index], beautiful.taglist_fg_urgent)
-  elseif #tag:clients() > 0 then
-    item.markup = helpers.colorize_text(beautiful.taglist_text_occupied[index], beautiful.taglist_fg_occupied)
-  else
-    item.markup = helpers.colorize_text(beautiful.taglist_text_empty[index], beautiful.taglist_fg_empty)
-  end
-end
-
--- Autostart programs
-local autostart = function(...)
-  local size = select('#', ...)
-  
-   if size >= 0 then
-      awful.spawn.once(select(1, ...), { focus = true })
-   end
-   if size >= 1 then
-      for _, app in ipairs(select(2, ...)) do
-         awful.spawn.once(app, { focus = false })
-      end
-   end
-   if size >= 2 then
-      for _, app in ipairs(select(3, ...)) do
-        awful.spawn.with_shell(app)
-      end
-   end
-end
-
-               -- This is used later as the default terminal and editor to run.
+-- This is used later as the default terminal and editor to run.
 terminal = "kitty"
 editor = "emacsclient -c" -- os.getenv("EDITOR") or "nano"
 editor_cmd = "kitty -e emacsclient -t"
@@ -106,12 +62,38 @@ editor_cmd = "kitty -e emacsclient -t"
 -- However, you can use another modifier like Mod1, but it may interact with others.
 modkey = "Mod4"
 
--- Notifications icon size
-naughty.config.defaults['icon_size'] = 100
+-- Notification appearance and size limits
+require("notifications")
+
+-- Dwindle layout whose first split follows the tag's master width factor,
+-- so Mod+h/l can resize it. The stock dwindle always splits 50/50.
+local dwindle = { name = "dwindle" }
+function dwindle.arrange(p)
+  local wa = p.workarea
+  local cls = p.clients
+  local n = #cls
+  local t = screen[p.screen].selected_tag
+  local mwfact = t and t.master_width_factor or 0.5
+  local x, y, w, h = wa.x, wa.y, wa.width, wa.height
+
+  for k, c in ipairs(cls) do
+    local g = { x = x, y = y, width = w, height = h }
+    if k < n then
+      if k % 2 == 1 then
+        g.width = math.floor(w * (k == 1 and mwfact or 0.5))
+        x, w = x + g.width, w - g.width
+      else
+        g.height = math.floor(h / 2)
+        y, h = y + g.height, h - g.height
+      end
+    end
+    p.geometries[c] = g
+  end
+end
 
 -- Table of layouts to cover with awful.layout.inc, order matters.
 awful.layout.layouts = {
-    awful.layout.suit.spiral.dwindle,
+    dwindle,
 }
 -- }}}
 
@@ -139,13 +121,13 @@ mykeyboardlayout = awful.widget.keyboardlayout()
 
 -- {{{ Wibar
 -- Create a textclock widget
-mytextclock = wibox.widget.textclock()
+mytextclock = wibox.widget.textclock(beautiful.clock_format)
 
 -- default
 -- local cw = calendar_widget()
 -- or customized
 local cw = calendar_widget({
-    theme = 'nord',
+    theme = beautiful.calendar_theme or "nord",
     placement = 'top_center',
     start_sunday = false,
     radius = 8,
@@ -161,24 +143,6 @@ mytextclock:connect_signal("button::press",
 -- Tray menu
 tray = wibox.widget.systray()
 tray.visible = false
-
--- Create a wibox for each screen and add it
-local taglist_buttons = gears.table.join(
-                    awful.button({ }, 1, function(t) t:view_only() end),
-                    awful.button({ modkey }, 1, function(t)
-                                              if client.focus then
-                                                  client.focus:move_to_tag(t)
-                                              end
-                                          end),
-                    awful.button({ }, 3, awful.tag.viewtoggle),
-                    awful.button({ modkey }, 3, function(t)
-                                              if client.focus then
-                                                  client.focus:toggle_tag(t)
-                                              end
-                                          end),
-                    awful.button({ }, 4, function(t) awful.tag.viewnext(t.screen) end),
-                    awful.button({ }, 5, function(t) awful.tag.viewprev(t.screen) end)
-                )
 
 local tasklist_buttons = gears.table.join(
                      awful.button({ }, 1, function (c)
@@ -206,12 +170,13 @@ local function set_wallpaper(s)
     -- Wallpaper
     if beautiful.wallpaper then
       local wallpaper =  beautiful.wallpaper
-	local background = beautiful.background
         -- If wallpaper is a function, call it with the screen
         if type(wallpaper) == "function" then
             wallpaper = wallpaper(s)
         end
         gears.wallpaper.maximized(wallpaper, s)
+    elseif beautiful.background then
+        gears.wallpaper.set(beautiful.background)
     end
 end
 
@@ -222,6 +187,7 @@ screen.connect_signal("property::geometry", set_wallpaper)
 
 local logout_menu_widget = require("awesome-wm-widgets.logout-menu-widget.logout-menu")
 local volume_widget = require('awesome-wm-widgets.pactl-widget.volume')
+local setup_panel = require("panel")
 local cpu_widget = require("awesome-wm-widgets.cpu-widget.cpu-widget")
 
 awful.screen.connect_for_each_screen(function(s)
@@ -242,25 +208,7 @@ awful.screen.connect_for_each_screen(function(s)
                            awful.button({ }, 3, function () awful.layout.inc(-1) end),
                            awful.button({ }, 4, function () awful.layout.inc( 1) end),
                            awful.button({ }, 5, function () awful.layout.inc(-1) end)))
-    -- Create a taglist widget
-    s.mytaglist = awful.widget.taglist {
-        screen  = s,
-        filter  = awful.widget.taglist.filter.all,
-        widget_template = {
-          widget = wibox.widget.textbox,
-          create_callback = function(self, tag, index, _)
-            self.align = "left"
-            self.valign = "center"
-            self.font = beautiful.taglist_text_font
-
-            update_taglist(self, tag, index)
-          end,
-          update_callback = function(self, tag, index, _)
-            update_taglist(self, tag, index)
-          end,
-        },
-        buttons = taglist_buttons
-    }
+    s.mytaglist = workspace_icons(s, modkey)
 
     -- Create a tasklist widget
     s.mytasklist = awful.widget.tasklist {
@@ -289,33 +237,13 @@ awful.screen.connect_for_each_screen(function(s)
     }
 
     -- Create the wibox
-    s.mywibox = awful.wibar({ position = "top", screen = s , bg = beautiful.bg_normal})
+    s.mywibox = awful.wibar({ position = "top", screen = s, height = beautiful.wibar_height, bg = beautiful.bg_normal })
 
     s.systray = wibox.widget.systray()
     s.systray.visible = false
 
-    -- s.focused_window = ""
-
-    -- Add widgets to the wibox
-    s.mywibox:setup {
-        layout = wibox.layout.align.horizontal,
-	expand = "none",
-        { -- Left widgets
-            layout = wibox.layout.fixed.horizontal,
-            s.mytaglist,
-            s.mypromptbox,
-        },
-        mytextclock,--s.mytasklist, -- Middle widget
-        { -- Right widgets
-	    layout = wibox.layout.fixed.horizontal,
-            cpu_widget(),
-            volume_widget(),
-            logout_menu_widget(),
-            s.systray,
-            s.mytasklist,
-            -- s.mylayoutbox,
-        },
-    }
+    setup_panel(s, mytextclock, mykeyboardlayout,
+        cpu_widget({ color = beautiful.fg_focus }), volume_widget(), logout_menu_widget())
 end)
 -- }}}
 
@@ -330,9 +258,16 @@ root.buttons(gears.table.join(
 activetags = {}
 
 -- {{{ Key bindings
+local scratchpad = require("scratchpad")
 globalkeys = gears.table.join(
 
 -- Custom keybindings
+    scratchpad.key,
+    require("keepass"),
+    require("palette"),
+    awful.key({ modkey }, "#40", function()
+        awful.spawn({ os.getenv("HOME") .. "/.local/bin/rofi-docker" }, false)
+    end, {description = "Docker containers", group = "app"}),
     awful.key({ modkey, "Shift" }, "p", function () awful.spawn.with_shell("~/.config/awesome/power_menu.sh") end,
               {description = "Power menu", group = "utility"}),
     awful.key({ modkey,           }, "p", function () awful.spawn("rofi -show drun -display-drun '❯'") end,
@@ -367,7 +302,7 @@ globalkeys = gears.table.join(
 -- Screenshot
     awful.key({  }, "Print", function () awful.spawn("flameshot full -c") end,
               {description = "fullscreen screenshot", group = "screenshot"}),
-    awful.key({ modkey, "Shift" }, "s", function () awful.spawn("flameshot gui") end,
+    awful.key({ modkey, "Shift" }, "s", function () awful.spawn("flameshot gui --clipboard --accept-on-select") end,
               {description = "selection screenshot", group = "screenshot"}),
 
 -- Media
@@ -384,15 +319,11 @@ globalkeys = gears.table.join(
         mykeyboardlayout.next_layout()
         naughty.notify({
             icon = gears.filesystem.get_configuration_dir().."assets/kbd.svg",
-            --title = tostring((mykeyboardlayout._current + 1
-            --    % #mykeyboardlayout._layout)
-            --    +1),
             text = string.upper(
               mykeyboardlayout._layout[(
                 mykeyboardlayout._current + 1)
                   % #mykeyboardlayout._layout
-                  +1]),
-            replaces_id = 556})
+                  +1]) })
                                           end,
       {description = "Change keyboard layout", group = "utility"}),
 
@@ -551,7 +482,17 @@ clientkeys = gears.table.join(
             c.maximized_horizontal = not c.maximized_horizontal
             c:raise()
         end ,
-        {description = "(un)maximize horizontally", group = "client"})
+        {description = "(un)maximize horizontally", group = "client"}),
+
+    -- Resize floating clients
+    awful.key({ modkey, "Mod1" }, "l", function (c) c:relative_move(0, 0,  20,   0) end,
+              {description = "grow width", group = "client"}),
+    awful.key({ modkey, "Mod1" }, "h", function (c) c:relative_move(0, 0, -20,   0) end,
+              {description = "shrink width", group = "client"}),
+    awful.key({ modkey, "Mod1" }, "j", function (c) c:relative_move(0, 0,   0,  20) end,
+              {description = "grow height", group = "client"}),
+    awful.key({ modkey, "Mod1" }, "k", function (c) c:relative_move(0, 0,   0, -20) end,
+              {description = "shrink height", group = "client"})
 )
 
 -- Bind all key numbers to tags.
@@ -627,7 +568,7 @@ root.keys(globalkeys)
 awful.rules.rules = {
     -- All clients will match this rule.
     { rule = { },
-      properties = { border_width = 0,
+      properties = { border_width = beautiful.border_width,
                      border_color = beautiful.border_normal,
                      focus = awful.client.focus.filter,
                      raise = true,
@@ -637,11 +578,6 @@ awful.rules.rules = {
                      placement = awful.placement.no_overlap+awful.placement.no_offscreen
      }
     },
-
-    -- focused client
-    {rule = { focus = true },
-     proprieties = { border_color = beautiful.border_focus,
-                     border_width = border_focus_width}},
 
     -- Floating clients.
     { rule_any = {
@@ -675,18 +611,14 @@ awful.rules.rules = {
         }
       }, properties = { floating = true }},
 
+    scratchpad.rule,
+
     -- Add titlebars to normal clients and dialogs
     { rule_any = {type = { "normal", "dialog" }
       }, properties = { titlebars_enabled = false }
     },
 
-    -- Tag rules
-    -- { rule = { instance = "telegram-desktop"},
---      properties = {screen = minscreen, tag = "1"}},
-  --  { rule = { class = "discord"},
-   --   properties = {screen = minscreen, tag = "2"}},
-   -- { rule = { class = "[sS]potify"},
-    --  properties = {screen = minscreen}},
+
 }
 -- }}}
 
@@ -750,10 +682,22 @@ client.connect_signal("mouse::enter", function(c)
     c:emit_signal("request::activate", "mouse_enter", {raise = false})
 end)
 
+client.connect_signal("focus", function(c) c.border_color = beautiful.border_focus or beautiful.border_normal end)
 client.connect_signal("unfocus", function(c) c.border_color = beautiful.border_normal end)
 -- }}}
 
 -- Custom commands
 
 -- naughty.notify({title = "theme color for bar:", text = beautiful.tasklist_bg_normal})
---require("awful.autofocus")
+
+-- Wait for xrandr in autostart.sh before resolving output names.
+local start_workspaces = require("workspaces")
+local setup = gears.filesystem.get_configuration_dir() .. "autostart.sh"
+local pid = awful.spawn.easy_async({ setup }, function(_, stderr, _, code)
+    if code ~= 0 then gears.debug.print_warning(stderr) end
+    gears.timer.delayed_call(start_workspaces)
+end)
+if type(pid) ~= "number" then
+    gears.debug.print_warning(tostring(pid))
+    gears.timer.delayed_call(start_workspaces)
+end
